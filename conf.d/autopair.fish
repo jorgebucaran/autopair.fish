@@ -11,11 +11,12 @@ function _autopair_fish_key_bindings --on-variable fish_key_bindings
         set --local mode default insert ||
         set --local mode insert default
 
-    bind --mode $mode[-1] --erase \177 \b \t
+    bind --mode $mode[-1] --erase \177 \b \t \cw
 
     bind --mode $mode[1] \177 _autopair_backspace # macOS ⌫
     bind --mode $mode[1] \b _autopair_backspace
     bind --mode $mode[1] \t _autopair_tab
+    bind --mode $mode[1] \cw _autopair_backward_kill_word
 
     printf "%s\n" $autopair_pairs | while read --local left right --delimiter ""
         bind --mode $mode[-1] --erase $left $right
