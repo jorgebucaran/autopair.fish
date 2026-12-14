@@ -1,4 +1,5 @@
 status is-interactive || exit
+commandline --input= &>/dev/null || exit
 
 function _autopair_closers --argument-names text
     set --local token (commandline --input="$text"x --current-token |
@@ -64,22 +65,22 @@ function _autopair_delete
     set --local before (string sub --length (math $length[1] - $length[2]) -- "$buffer")
 
     while test (string length -- "$before") -gt $cursor
-        set --local key (string sub --start -1 -- "$before")
+        set --local prev (string sub --start -1 -- "$before")
         set --local next (string sub --length 1 -- "$after")
         set before (string sub --end -1 -- "$before")
         set after (string sub --start 2 -- "$after")
 
-        contains -- "$next" (_autopair_pair "$before" $key) || break
+        contains -- "$next" (_autopair_pair "$before" $prev) || break
         commandline --function delete-char
     end
 end
 
 function _autopair_erase
-    bind --user |
-        string match --regex --groups-only -- '^bind ((?:-M \S+ )?\S+) .*_autopair_' |
-        while read --tokenize --list args
-            bind --erase $args
-        end
+    bind --user | while read --tokenize --list words
+        argparse --stop-nonopt M= m= -- $words[2..] || continue
+        string match --quiet -- '_autopair_*' $argv[2..] || continue
+        bind --erase $argv_opts $argv[1]
+    end
 end
 
 function _autopair_setup --on-variable fish_bind_mode
@@ -93,21 +94,23 @@ function _autopair_setup --on-variable fish_bind_mode
         bind --mode $mode $key begin-undo-group self-insert _autopair_close end-undo-group
     end
 
-    bind --preset --mode $mode |
-        string replace --regex -- '^bind --preset (-M \S+ )?' '' |
-        while read --tokenize --list words
-            set --local key $words[1]
-            set --local commands $words[2..]
-            bind --user --mode $mode $key &>/dev/null && continue
+    bind --preset --mode $mode | while read --tokenize --list words
+        argparse --stop-nonopt preset M= -- $words[2..] || continue
 
-            switch "$commands"
-                case 'complete*'
-                    bind --mode $mode $key _autopair_tab $commands
-                case '*delete-char*' '*delete-or-exit*' '*backward-kill*'
-                    bind --mode $mode $key begin-undo-group _autopair_save $commands \
-                        _autopair_delete end-undo-group
-            end
+        set --query argv[1] || continue
+        set --local key $argv[1]
+        set --local commands $argv[2..]
+
+        bind --user --mode $mode $key &>/dev/null && continue
+
+        switch "$commands"
+            case 'complete*'
+                bind --mode $mode $key _autopair_tab $commands
+            case '*delete*' '*kill*'
+                bind --mode $mode $key begin-undo-group _autopair_save $commands \
+                    _autopair_delete end-undo-group
         end
+    end
 end
 
 _autopair_setup
