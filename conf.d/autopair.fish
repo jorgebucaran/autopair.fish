@@ -1,36 +1,40 @@
-# @fish-lsp-disable 4008
-
 status is-interactive || exit
 
-set --global _autopair_grammar '(?x) (?(DEFINE)
-    (?<escape>       \x5c [\s\S] )
-    (?<comment>      \# [^\n]* )
-    (?<single>       \x27 (?&single_text) \x27 )
-    (?<single_text>  (?: (?&escape) | [^\x27] )*+ )
-    (?<double>       " (?&double_text) " )
-    (?<double_text>  (?: (?&escape) | (?&variable) | [^"$] )*+ )
-    (?<variable>     \$ (?: (?&paren)
-                          | \w++ (?: (?&index) | (?!\[) )
-                          | (?![\w(]) ) )
-    (?<index>        \[ (?&index_text) \] )
-    (?<index_text>   (?: (?&escape) | (?&variable) | (?&double) | [^"$\]] )* )
-    (?<paren>        \( (?&comment)?+ (?: (?&code) | [}\]] )*+ \) )
-    (?<brace>        \{ (?: (?&code) | [)\]] )*+ \} )
-    (?<slice>        \[ (?: (?&code) | [)}] )*+ \] )
-    (?<blank>        [\s;|] | && | [<>] [?&]? )
-    (?<code>         (?&escape) | (?&single) | (?&double) | (?&paren) | (?&brace)
-                   | (?&slice) | (?&blank) (?&comment) | [^(){}[\]\x27"] )
-    (?<code_text>    (?: (?&code) | [)}\]] )* )
-)
-\G (?: \A (?&comment)? (?&code_text) )?+
-(?|   \$? (\() (?&comment)? (?&code_text)
-  |       ([{[]) (?&code_text)
-  | \$ \w+ (\[) (?&index_text)
-  |       (") (?&double_text)
-  |       (\x27) (?&single_text) )'
-
 function _autopair_expected_closers --argument-names text
-    string match --all --regex --groups-only -- $_autopair_grammar "$text" |
+    set --local grammar '(?sx) (?(DEFINE)
+        (?<code_text>    (?: (?&code) | [)}\]] )* )
+        (?<code>         (?&escape)
+                       | (?&single)
+                       | (?&double)
+                       | (?&paren)
+                       | (?&brace)
+                       | (?&slice)
+                       | (?&separator) (?&comment)
+                       | [^(){}[\]\x27"] )
+        (?<escape>       \x5c . )
+        (?<single>       \x27 (?&single_text) \x27 )
+        (?<single_text>  (?: (?&escape) | [^\x27] )*+ )
+        (?<double>       " (?&double_text) " )
+        (?<double_text>  (?: (?&escape) | (?&variable) | [^"$] )*+ )
+        (?<variable>     \$ (?: (?&paren)
+                              | \w++ (?: (?&index) | (?!\[) )
+                              | (?![\w(]) ) )
+        (?<index>        \[ (?&index_text) \] )
+        (?<index_text>   (?: (?&escape) | (?&variable) | (?&double) | [^"$\]] )* )
+        (?<paren>        \( (?&comment)?+ (?: (?&code) | [}\]] )*+ \) )
+        (?<brace>        \{               (?: (?&code) | [)\]] )*+ \} )
+        (?<slice>        \[               (?: (?&code) | [)}]  )*+ \] )
+        (?<separator>    [\s;|] | && | [<>] [?&]? )
+        (?<comment>      \# [^\n]* )
+    )
+    \G (?: \A (?&comment)? (?&code_text) )?+
+    (?|   \$? (\()   (?&comment)? (?&code_text)
+      |       ([{[]) (?&code_text)
+      | \$\w+ (\[)   (?&index_text)
+      |       (")    (?&double_text)
+      |       (\x27) (?&single_text) )'
+
+    string match --all --regex --groups-only -- $grammar "$text" |
         string replace '(' ')' |
         string replace '[' ']' |
         string replace '{' '}'
@@ -47,16 +51,17 @@ function _autopair_is_separator --argument-names character next
     end
 end
 
+function _autopair_drop_right --argument-names text right
+    string match --regex --groups-only -- \
+        "(?s)^(.*).{$(string length -- "$right")}\z" "$text"
+end
+
 function _autopair_handle_insertion --argument-names left right old_line
     set --local line "$left$right"
-    set --local old_left
-
-    string match --quiet --regex -- "(?s)^(?<old_left>.*).{$(string length -- "$right")}\z" "$old_line"
+    set --local left_closers (_autopair_expected_closers "$left")
+    set --local old_left_closers (_autopair_expected_closers "$(_autopair_drop_right "$old_line" "$right")")
 
     set right (string split --no-empty '' -- "$right")
-
-    set --local left_closers (_autopair_expected_closers "$left")
-    set --local old_left_closers (_autopair_expected_closers "$old_left")
 
     if test (count $left_closers) -gt (count $old_left_closers)
         if _autopair_is_separator $right[1..2] ||
@@ -77,14 +82,12 @@ function _autopair_handle_insertion --argument-names left right old_line
 end
 
 function _autopair_handle_deletion --argument-names left right old_line
-    set --local old_left
-
-    string match --quiet --regex -- "(?s)^(?<old_left>.*).{$(string length -- "$right")}\z" "$old_line"
+    set --local left_closers (_autopair_expected_closers "$left")
+    set --local old_left_closers (
+        _autopair_expected_closers "$(_autopair_drop_right "$old_line" "$right")"
+    )
 
     set right (string split --no-empty '' -- "$right")
-
-    set --local left_closers (_autopair_expected_closers "$left")
-    set --local old_left_closers (_autopair_expected_closers "$old_left")
 
     while test (count $old_left_closers) -gt (count $left_closers) &&
             test "$right[1]" = "$old_left_closers[-1]"
@@ -216,5 +219,5 @@ _autopair_key_bindings
 function _autopair_uninstall --on-event autopair_uninstall
     _autopair_erase_key_bindings
     functions --erase (functions --all | string match -- '_autopair_*')
-    set --erase _autopair_grammar _autopair_model
+    set --erase _autopair_model
 end
