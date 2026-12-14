@@ -6,7 +6,7 @@ function ready --on-event fish_prompt
 end
 
 function done
-    commandline --insert '⎪'
+    commandline --insert '│'
     commandline >$temp/commandline
     exit
 end
