@@ -1,0 +1,136 @@
+function press --description 'Press keys and print the command line with ⎪ at the cursor'
+    set --local done \x18
+    set --local temp (command mktemp -d)
+    set --local config (status dirname)/fixtures/config.fish
+    set --local terminal \
+        script /dev/null fish --no-config --init-command 'source $config'
+
+    if test (command uname) = Linux
+        set terminal script /dev/null --command \
+            "fish --no-config --init-command 'source \$config'"
+    end
+
+    command mkfifo $temp/ready
+
+    begin
+        read <$temp/ready
+
+        printf %s $argv[1]
+
+        for keys in $argv[2..]
+            command sleep 0.05
+            printf %s $keys
+        end
+
+        printf %s $done
+    end | TERM=dumb temp=$temp config=$config command $terminal >/dev/null
+
+    string collect <$temp/commandline
+    command rm -r $temp
+end
+
+set enter \r
+set escape \e
+set backspace \x7f
+set delete \e\[3~
+set left \e\[D
+set right \e\[C
+set tab \t
+set shift_tab \e\[Z
+set ctrl_r \x12
+set ctrl_w \x17
+set ctrl_z \x1a
+set alt_enter \e\r
+set alt_backspace \e\x7f
+
+@test "( closes a pair" \
+    (press 'echo (') = 'echo (⎪)'
+@test "[ closes a pair" \
+    (press 'echo $PATH[') = 'echo $PATH[⎪]'
+@test "{ closes a pair" \
+    (press 'echo {') = 'echo {⎪}'
+@test "\" closes a pair" \
+    (press 'echo "') = 'echo "⎪"'
+@test "' closes a pair" \
+    (press "git commit --message='") = "git commit --message='⎪'"
+@test "ctrl-z removes both characters" \
+    (press 'echo (' $ctrl_z) = 'echo ⎪'
+@test "closes a pair in front of a space" \
+    (press 'echo  a' $left$left '(') = 'echo (⎪) a'
+@test "closes a pair in front of a closing character" \
+    (press 'echo ([') = 'echo ([⎪])'
+@test "closes a pair on a new line" \
+    "$(press 'begin' $alt_enter 'echo (')" = "\
+begin
+echo (⎪)"
+
+@test "doesn't close a pair in front of a word" \
+    (press 'echo date' $left$left$left$left '(') = 'echo (⎪date'
+@test "doesn't close a pair inside a string" \
+    (press 'echo "a(') = 'echo "a(⎪"'
+@test "closes \$( inside double quotes" \
+    (press 'echo "$(') = 'echo "$(⎪)"'
+@test "doesn't close a pair in a comment" \
+    (press 'echo # see (') = 'echo # see (⎪'
+@test "doesn't close a pair after a backslash" \
+    (press 'echo \(') = 'echo \(⎪'
+@test "doesn't close a pair while the autosuggestion continues" \
+    (press 'ls (pwd)' $enter 'ls ' '(') = 'ls (⎪'
+@test "accepts the autosuggestion after an opening character" \
+    (press 'ls (pwd)' $enter 'ls ' '(' $right) = 'ls (pwd)⎪'
+@test "doesn't close a pair in pasted text" \
+    (press \e\[200~'echo ('\e\[201~) = 'echo (⎪'
+@test "types an opening character in the history search" \
+    (press 'ls (pwd)' $enter $ctrl_r 's (' $enter) = 'ls (pwd)⎪'
+@test "deletes a character in the history search" \
+    (press 'ls (pwd)' $enter $ctrl_r 's (x' $backspace $enter) = 'ls (pwd)⎪'
+
+@test "moves past a closing parenthesis" \
+    (press 'echo (date)') = 'echo (date)⎪'
+@test "moves past a closing quote" \
+    (press 'echo "hi"') = 'echo "hi"⎪'
+@test "moves past a closing quote after an escaped quote" \
+    (press "echo 'Let\\''") = "echo 'Let\\''⎪"
+@test "types a closing bracket inside a string" \
+    (press 'echo "a)') = 'echo "a)⎪"'
+
+@test "backspace deletes an empty pair" \
+    (press 'echo (' $backspace) = 'echo ⎪'
+@test "delete deletes an empty pair" \
+    (press 'echo (' $left $delete) = 'echo ⎪'
+@test "ctrl-w deletes nested empty pairs" \
+    (press 'echo foo([' $ctrl_w) = 'echo ⎪'
+@test "alt-backspace deletes nested empty pairs" \
+    (press 'echo foo([' $alt_backspace) = 'echo foo⎪'
+@test "ctrl-z restores an empty pair" \
+    (press 'echo (' $backspace $ctrl_z) = 'echo (⎪)'
+@test "backspace keeps a quote that starts another string" \
+    (press 'echo "abc"' '"def"' $left$left$left$left$left $backspace) \
+    = 'echo "abc⎪"def"'
+
+@test "tab completes a variable inside double quotes" \
+    (press 'set project_dir ~' $enter 'echo "$project_d' $tab) \
+    = 'echo "$project_dir/⎪'
+@test "shift-tab completes a variable inside double quotes" \
+    (press 'set project_dir ~' $enter 'echo "$project_d' $shift_tab) \
+    = 'echo "$project_dir/⎪'
+@test "tab completes a word inside braces" \
+    (press 'echo {/usr/lo' $tab) = 'echo {/usr/local/⎪'
+
+@test "vi insert mode closes a pair" \
+    (press fish_vi_key_bindings $enter 'echo (') = 'echo (⎪)'
+@test "vi normal mode keeps its keys" \
+    (press fish_vi_key_bindings $enter 'echo ' $escape '(') = 'echo⎪ '
+@test "switching back from vi closes pairs" \
+    (press fish_vi_key_bindings $enter fish_default_key_bindings $enter 'echo (') \
+    = 'echo (⎪)'
+@test "keeps a key you bind yourself" \
+    (press 'bind ctrl-w backward-kill-word' $enter fish_vi_key_bindings $enter \
+        fish_default_key_bindings $enter 'echo foo([' $ctrl_w) \
+    = 'echo foo⎪])'
+
+@test "uninstall gives the keys back" \
+    (press 'emit autopair_uninstall' $enter 'echo (') = 'echo (⎪'
+@test "uninstall keeps the keys after switching key bindings" \
+    (press 'emit autopair_uninstall' $enter fish_vi_key_bindings $enter 'echo (') \
+    = 'echo (⎪'
