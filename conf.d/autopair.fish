@@ -1,3 +1,5 @@
+# @fish-lsp-disable 4008
+
 status is-interactive || exit
 
 set --global _autopair_grammar '(?x) (?(DEFINE)
@@ -27,123 +29,145 @@ set --global _autopair_grammar '(?x) (?(DEFINE)
   |       (") (?&double_text)
   |       (\x27) (?&single_text) )'
 
-function _autopair_closing_characters
-    for opening in (string match --all --regex --groups-only -- \
-            $_autopair_grammar "$(string join '' -- $argv)")
-        switch $opening
-            case '('
-                echo ')'
-            case '['
-                echo ']'
-            case '{'
-                echo '}'
-            case '"' "'"
-                echo $opening
+function _autopair_expected_closers --argument-names text
+    string match --all --regex --groups-only -- $_autopair_grammar "$text" |
+        string replace '(' ')' |
+        string replace '[' ']' |
+        string replace '{' '}'
+end
+
+function _autopair_is_separator --argument-names character next
+    switch "$character"
+        case '' ' ' \t \n ';' '|' '<' '>'
+            true
+        case '&'
+            _autopair_is_separator "$next"
+        case '*'
+            false
+    end
+end
+
+function _autopair_insertion --argument-names left right old_line
+    set --local line "$left$right"
+    set --local old_left
+
+    string match --quiet --regex -- "(?s)^(?<old_left>.*).{$(string length -- "$right")}\z" "$old_line"
+
+    set right (string split --no-empty '' -- "$right")
+
+    set --local left_closers (_autopair_expected_closers "$left")
+    set --local old_left_closers (_autopair_expected_closers "$old_left")
+
+    if test (count $left_closers) -gt (count $old_left_closers)
+        if _autopair_is_separator $right[1..2] ||
+                test "$right[1]" = "$old_left_closers[-1]"
+            if ! contains -- $left_closers[-1] $right ||
+                    test (count (_autopair_expected_closers "$line")) -gt \
+                        (count (_autopair_expected_closers "$old_line"))
+                set --prepend right $left_closers[-1]
+            end
+        end
+    else if test (count $left_closers) -lt (count $old_left_closers)
+        if test "$right[1]" = "$old_left_closers[-1]"
+            set --erase right[1]
         end
     end
+
+    printf %s "$left" $right
 end
 
-function _autopair_is_word_end --argument-names closing character next
-    set --local separators '' ' ' \t \n ';' '|' '&' '<' '>'
+function _autopair_deletion --argument-names left right old_line
+    set --local old_left
 
-    switch "$character"
-        case '&'
-            contains -- "$next" $separators
-        case '*'
-            contains -- "$character" $separators $closing
+    string match --quiet --regex -- "(?s)^(?<old_left>.*).{$(string length -- "$right")}\z" "$old_line"
+
+    set right (string split --no-empty '' -- "$right")
+
+    set --local left_closers (_autopair_expected_closers "$left")
+    set --local old_left_closers (_autopair_expected_closers "$old_left")
+
+    while test (count $old_left_closers) -gt (count $left_closers) &&
+            test "$right[1]" = "$old_left_closers[-1]"
+        set --erase old_left_closers[-1]
+        set --erase right[1]
     end
+
+    printf %s "$left" $right
 end
 
-function _autopair_is_closed --argument-names closing earlier before
-    set --local after $argv[4..]
+function _autopair_complete --argument-names left right token
+    set --local closer
 
-    contains -- $closing ')' ']' '}'
-    and contains -- $closing $after
-    and test (count (_autopair_closing_characters $before $after)) \
-        -le (count (_autopair_closing_characters $earlier $after))
-end
-
-function _autopair_model --argument-names message before after previous
-    set --local facts $argv[5..]
-    string match --quiet --all --regex -- '(?s)(?<after>.)' "$after"
-    set --local open (_autopair_closing_characters $before)
-
-    switch "$message $facts"
-        case '*searching*' 'typed*suggesting*' 'complet*paging*'
-        case 'typed*'
-            set --local earlier
-            set --local key
-            string match --quiet --regex -- \
-                '(?s)^(?<earlier>.*)(?<key>.)\z' "$before"
-            set --local was (_autopair_closing_characters $earlier)
-
-            if test (count $open) -lt (count $was)
-                test "$after[1]" = "$key" && set --erase after[1]
-            else if test (count $open) -gt (count $was)
-                if _autopair_is_word_end "$was[-1]" $after
-                    if ! _autopair_is_closed $open[-1] "$earlier" "$before" $after
-                        set --prepend after $open[-1]
+    if test (count (_autopair_expected_closers "$left$right")) -lt \
+            (count (_autopair_expected_closers "$left"))
+        switch "$right"
+            case '"'
+                if set --local variable (string match --regex -- '\x5c*\$\w*\z' "$left")
+                    if complete --do-complete $variable | string length --quiet
+                        set right
                     end
                 end
-            end
-        case 'deleted*'
-            set --local earlier
-            string match --quiet --regex -- \
-                "(?s)^(?<earlier>.*).{$(count $after)}\z" "$previous"
-            set --local was (_autopair_closing_characters $earlier)
-
-            while test (count $was) -gt (count $open) -a "$after[1]" = "$was[-1]"
-                set --erase was[-1]
-                set --erase after[1]
-            end
-        case 'completing*'
-            set --local closed (_autopair_closing_characters $before $after)
-
-            if test (count $closed) -lt (count $open)
-                switch "$after"
-                    case '"'
-                        if set --local variable (string match --regex -- '\x5c*\$\w*\z' "$before")
-                            if complete --do-complete $variable | string length --quiet
-                                set after
-                            end
-                        end
-                    case '}'
-                        set after
+            case '}'
+                if _autopair_expected_closers "$token" | string length --quiet
+                    set closer $right
+                    set right
                 end
-            end
-        case 'completed*'
-            test "$previous" = "$before}" && set after '}'
+        end
     end
 
-    printf '%s' $after
+    string join0 -- "$left$right" $closer
 end
 
-function _autopair_command --argument-names message
-    set --local line (commandline | string collect --no-trim-newlines)
+function _autopair_completion --argument-names left right old_line old_closer
+    if test "$left$right" = "$old_line"
+        printf %s "$left" $old_closer "$right"
+    else
+        printf %s "$left" "$right"
+    end
+end
+
+function _autopair_dispatch --argument-names message
+    commandline --search-field >/dev/null && return
+
+    set --local token
+    set --local line
+    set --local left
+    set --local right
+
+    string match --quiet --regex -- '(?s)^(?<line>.*)\n\z' (
+        commandline | string collect --no-trim-newlines
+    )
+
+    switch $message
+        case set_line
+            set --global _autopair_model "$line" && return
+        case insertion
+            commandline --showing-suggestion && return
+        case complete
+            commandline --paging-mode && return
+            set token "$(commandline --current-token --cut-at-cursor)"
+        case completion
+            commandline --paging-mode && return
+    end
+
     set --local cursor (commandline --cursor)
-    set --local before
-    set --local after
 
-    string match --quiet --regex -- "(?s)^(?<before>.{$cursor})(?<after>.*)\n\z" $line
+    string match --quiet --regex -- "(?s)^(?<left>.{$cursor})(?<right>.*)\z" "$line"
 
-    set --local facts
-    commandline --search-field >/dev/null && set --append facts searching
-    commandline --showing-suggestion && set --append facts suggesting
-    commandline --paging-mode && set --append facts paging
+    set --global _autopair_model (
+        _autopair_$message "$left" "$right" $token $_autopair_model |
+            string split0
+    )
 
-    set --local model (_autopair_model $message "$before" "$after" \
-        "$_autopair_previous" $facts | string collect --no-trim-newlines)
-
-    if test "$model" != "$after"
-        commandline --replace -- "$before$model"
+    if test "$_autopair_model[1]" != "$line"
+        commandline --replace -- "$_autopair_model[1]"
         commandline --cursor $cursor
     end
-    set --global _autopair_previous "$before$after"
 end
 
 function _autopair_erase
-    bind --user | while read --tokenize --list words
-        argparse --stop-nonopt M= m= -- $words[2..] || continue
+    bind --user | while read --tokenize --list tokens
+        argparse --stop-nonopt M= m= -- $tokens[2..] || continue
         string match --quiet -- '_autopair_*' $argv[2..] || continue
         bind --erase $argv_opts $argv[1]
     end
@@ -151,30 +175,39 @@ end
 
 function _autopair_setup --on-variable fish_bind_mode
     set --local mode default
-    test -n "$(bind --preset --mode insert)" && set mode insert
+    if test -n "$(bind --preset --mode insert)"
+        set mode insert
+    end
+
     bind --user --mode $mode | string match --quiet -- '*_autopair_*' && return
+
     _autopair_erase
 
     for key in '(' '[' '{' '"' "'" ')' ']' '}'
         bind --user --mode $mode $key &>/dev/null && continue
-        bind --mode $mode $key \
-            begin-undo-group self-insert '_autopair_command typed' end-undo-group
+        bind --mode $mode $key begin-undo-group \
+            '_autopair_dispatch set_line' self-insert \
+            '_autopair_dispatch insertion' end-undo-group
     end
 
-    bind --preset --mode $mode | while read --tokenize --list words
-        argparse --stop-nonopt preset M= -- $words[2..] || continue
+    bind --preset --mode $mode | while read --tokenize --list tokens
+        argparse --stop-nonopt preset M= -- $tokens[2..] || continue
+
         set --query argv[1] || continue
         set --local key $argv[1]
         set --local commands $argv[2..]
+
         bind --user --mode $mode $key &>/dev/null && continue
+
         switch "$commands"
             case 'complete*'
-                bind --mode $mode $key '_autopair_command completing' $commands \
-                    '_autopair_command completed'
-            case '*delete*' '*kill*'
                 bind --mode $mode $key \
-                    begin-undo-group '_autopair_command deleting' $commands \
-                    '_autopair_command deleted' end-undo-group
+                    '_autopair_dispatch complete' $commands \
+                    '_autopair_dispatch completion'
+            case '*delete*' '*kill*'
+                bind --mode $mode $key begin-undo-group \
+                    '_autopair_dispatch set_line' $commands \
+                    '_autopair_dispatch deletion' end-undo-group
         end
     end
 end
@@ -184,5 +217,5 @@ _autopair_setup
 function _autopair_uninstall --on-event autopair_uninstall
     _autopair_erase
     functions --erase (functions --all | string match -- '_autopair_*')
-    set --erase _autopair_grammar _autopair_previous
+    set --erase _autopair_grammar _autopair_model
 end
