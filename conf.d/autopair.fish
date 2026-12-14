@@ -126,6 +126,10 @@ function _autopair_completion --argument-names left right old_line old_closer
     end
 end
 
+function _autopair_set_line --argument-names left right
+    printf %s "$left" "$right"
+end
+
 function _autopair_dispatch --argument-names message
     commandline --search-field >/dev/null && return
 
@@ -139,8 +143,6 @@ function _autopair_dispatch --argument-names message
     )
 
     switch $message
-        case set_line
-            set --global _autopair_model "$line" && return
         case insertion
             commandline --showing-suggestion && return
         case complete
