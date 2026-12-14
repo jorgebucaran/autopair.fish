@@ -1,104 +1,118 @@
 status is-interactive || exit
 
-set --global autopair_left "(" "[" "{" '"' "'"
-set --global autopair_right ")" "]" "}" '"' "'"
-set --global autopair_pairs "()" "[]" "{}" '""' "''"
+function _autopair_closers --argument-names text
+    set --local token (commandline --input="$text"x --current-token |
+        string replace --all --regex -- '\\\\.' _ |
+        string replace --all --regex -- "'[^']*'|\"[^\"]*\"" '')
 
-function _autopair_backspace
-    set --local index (commandline --cursor)
-    set --local buffer (commandline)
+    string match --quiet -- '*x' "$token" || return
+    string match --regex -- "['\"]" $token || printf '%s\n' ')' ']' '}'
+end
 
-    test $index -ge 1 &&
-        contains -- (string sub --start=$index --length=2 -- "$buffer") $autopair_pairs &&
+function _autopair_pair --argument-names before key
+    set --local closers ')' ']' '}' '"' "'"
+    set --local close $closers[(contains --index -- $key '(' '[' '{' '"' "'")]
+
+    test -n "$(_autopair_closers "$before")" &&
+        contains -- "$close" (_autopair_closers "$before$key") && echo $close
+end
+
+function _autopair_close
+    commandline --search-field >/dev/null && return
+    commandline --showing-suggestion && return
+
+    set --local buffer "$(commandline)"
+    set --local cursor (commandline --cursor)
+    set --local before (string sub --length (math $cursor - 1) -- "$buffer")
+    set --local key (string sub --start $cursor --length 1 -- "$buffer")
+    set --local next (string sub --start (math $cursor + 1) --length 1 -- "$buffer")
+    set --local closers (_autopair_closers "$before")
+
+    if test "$next" = "$key" && contains -- $key $closers
         commandline --function delete-char
-    commandline --function backward-delete-char
+    else if contains -- "$next" '' ' ' \n $closers &&
+            set --local close (_autopair_pair "$before" $key)
+        commandline --insert -- $close
+        commandline --function backward-char
+    end
 end
 
 function _autopair_tab
-    commandline --paging-mode && down-or-search && return
+    set --local buffer "$(commandline)"
+    set --local cursor (commandline --cursor)
+    set --local token (commandline --current-token --cut-at-cursor)
+    set --local next (string sub --start (math $cursor + 1) --length 1 -- "$buffer")
 
-    string match --quiet --regex -- '\$\S*"$' (commandline --current-token) &&
-        commandline --function end-of-line backward-delete-char
-    commandline --function complete
+    if ! commandline --paging-mode &&
+            string match --quiet --regex -- '\{[^}]*}\z|\$\w*"\z' "$token$next"
+        commandline --function delete-char
+    end
 end
 
-function _autopair_insert_same --argument-names key
-    set --local buffer (commandline)
-    set --local index (commandline --cursor)
-    set --local next (string sub --start=(math $index + 1) --length=1 -- "$buffer")
+function _autopair_save
+    set --global _autopair_buffer "$(commandline)"
+end
 
-    if test (math (count (string match --all --regex -- "$key" "$buffer")) % 2) = 0
-        test $key = $next && commandline --cursor (math $index + 1) && return
+function _autopair_delete
+    set --local buffer $_autopair_buffer
+    set --erase _autopair_buffer
+    commandline --search-field >/dev/null && return
 
-        commandline --insert -- $key
+    set --local cursor (commandline --cursor)
+    set --local after (string sub --start (math $cursor + 1) -- "$(commandline)")
+    set --local length (string length -- "$buffer" "$after")
+    set --local before (string sub --length (math $length[1] - $length[2]) -- "$buffer")
 
-        if test $index -lt 1 ||
-                contains -- (string sub --start=$index --length=1 -- "$buffer") "" " " $autopair_left &&
-                contains -- $next "" " " $autopair_right
-            commandline --insert -- $key
-            commandline --cursor (math $index + 1)
+    while test (string length -- "$before") -gt $cursor
+        set --local key (string sub --start -1 -- "$before")
+        set --local next (string sub --length 1 -- "$after")
+        set before (string sub --end -1 -- "$before")
+        set after (string sub --start 2 -- "$after")
+
+        contains -- "$next" (_autopair_pair "$before" $key) || break
+        commandline --function delete-char
+    end
+end
+
+function _autopair_erase
+    bind --user |
+        string match --regex --groups-only -- '^bind ((?:-M \S+ )?\S+) .*_autopair_' |
+        while read --tokenize --list args
+            bind --erase $args
         end
-    else
-        commandline --insert -- $key
-    end
 end
 
-function _autopair_insert_left --argument-names left right
-    set --local buffer (commandline)
-    set --local before (commandline --cut-at-cursor)
+function _autopair_setup --on-variable fish_bind_mode
+    set --local mode default
+    test -n "$(bind --preset --mode insert)" && set mode insert
+    bind --user --mode $mode | string match --quiet -- '*_autopair_*' && return
+    _autopair_erase
 
-    commandline --insert -- $left
-
-    switch "$buffer"
-        case "$before"{," "\*,$autopair_right\*}
-            set --local index (commandline --cursor)
-            commandline --insert -- $right
-            commandline --cursor $index
+    for key in '(' '[' '{' '"' "'" ')' ']' '}'
+        bind --user --mode $mode $key &>/dev/null && continue
+        bind --mode $mode $key begin-undo-group self-insert _autopair_close end-undo-group
     end
-end
 
-function _autopair_insert_right --argument-names key
-    set --local buffer (commandline)
-    set --local before (commandline --cut-at-cursor)
+    bind --preset --mode $mode |
+        string replace --regex -- '^bind --preset (-M \S+ )?' '' |
+        while read --tokenize --list words
+            set --local key $words[1]
+            set --local commands $words[2..]
+            bind --user --mode $mode $key &>/dev/null && continue
 
-    switch "$buffer"
-        case "$before$key"\*
-            commandline --cursor (math (commandline --cursor) + 1)
-        case \*
-            commandline --insert -- $key
-    end
-end
-
-function _autopair_fish_key_bindings --on-variable fish_key_bindings
-    set --query fish_key_bindings[1] || return
-
-    test $fish_key_bindings = fish_default_key_bindings &&
-        set --local mode default insert ||
-        set --local mode insert default
-
-    bind --mode $mode[-1] --erase \177 \b \t
-
-    bind --mode $mode[1] \177 _autopair_backspace # macOS ⌫
-    bind --mode $mode[1] \b _autopair_backspace
-    bind --mode $mode[1] \t _autopair_tab
-
-    printf "%s\n" $autopair_pairs | while read --local left right --delimiter ""
-        bind --mode $mode[-1] --erase $left $right
-        if test $left = $right
-            bind --mode $mode[1] $left "_autopair_insert_same \\$left"
-        else
-            bind --mode $mode[1] $left "_autopair_insert_left \\$left \\$right"
-            bind --mode $mode[1] $right "_autopair_insert_right \\$right"
+            switch "$commands"
+                case 'complete*'
+                    bind --mode $mode $key _autopair_tab $commands
+                case '*delete-char*' '*delete-or-exit*' '*backward-kill*'
+                    bind --mode $mode $key begin-undo-group _autopair_save $commands \
+                        _autopair_delete end-undo-group
+            end
         end
-    end
 end
 
-_autopair_fish_key_bindings
+_autopair_setup
 
 function _autopair_uninstall --on-event autopair_uninstall
-    string collect (
-        bind --all | string replace --filter --regex -- "_autopair.*" --erase
-        set --names | string replace --filter --regex -- "^autopair" "set --erase autopair"
-    ) | source
-    functions --erase (functions --all | string match "_autopair_*")
+    _autopair_erase
+    functions --erase (functions --all | string match -- '_autopair_*')
 end
