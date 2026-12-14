@@ -47,7 +47,7 @@ function _autopair_is_separator --argument-names character next
     end
 end
 
-function _autopair_insertion --argument-names left right old_line
+function _autopair_handle_insertion --argument-names left right old_line
     set --local line "$left$right"
     set --local old_left
 
@@ -76,7 +76,7 @@ function _autopair_insertion --argument-names left right old_line
     printf %s "$left" $right
 end
 
-function _autopair_deletion --argument-names left right old_line
+function _autopair_handle_deletion --argument-names left right old_line
     set --local old_left
 
     string match --quiet --regex -- "(?s)^(?<old_left>.*).{$(string length -- "$right")}\z" "$old_line"
@@ -95,7 +95,7 @@ function _autopair_deletion --argument-names left right old_line
     printf %s "$left" $right
 end
 
-function _autopair_complete --argument-names left right token
+function _autopair_handle_complete --argument-names left right token
     set --local closer
 
     if test (count (_autopair_expected_closers "$left$right")) -lt \
@@ -118,7 +118,7 @@ function _autopair_complete --argument-names left right token
     string join0 -- "$left$right" $closer
 end
 
-function _autopair_completion --argument-names left right old_line old_closer
+function _autopair_handle_completion --argument-names left right old_line old_closer
     if test "$left$right" = "$old_line"
         printf %s "$left" $old_closer "$right"
     else
@@ -126,7 +126,7 @@ function _autopair_completion --argument-names left right old_line old_closer
     end
 end
 
-function _autopair_set_line --argument-names left right
+function _autopair_handle_set_line --argument-names left right
     printf %s "$left" "$right"
 end
 
@@ -134,13 +134,8 @@ function _autopair_dispatch --argument-names message
     commandline --search-field >/dev/null && return
 
     set --local token
-    set --local line
     set --local left
     set --local right
-
-    string match --quiet --regex -- '(?s)^(?<line>.*)\n\z' (
-        commandline | string collect --no-trim-newlines
-    )
 
     switch $message
         case insertion
@@ -154,20 +149,22 @@ function _autopair_dispatch --argument-names message
 
     set --local cursor (commandline --cursor)
 
-    string match --quiet --regex -- "(?s)^(?<left>.{$cursor})(?<right>.*)\z" "$line"
+    string match --quiet --regex -- "(?s)^(?<left>.{$cursor})(?<right>.*)\n\z" (
+        commandline | string collect --no-trim-newlines
+    )
 
     set --global _autopair_model (
-        _autopair_$message "$left" "$right" $token $_autopair_model |
+        _autopair_handle_$message "$left" "$right" $token $_autopair_model |
             string split0
     )
 
-    if test "$_autopair_model[1]" != "$line"
+    if test "$_autopair_model[1]" != "$left$right"
         commandline --replace -- "$_autopair_model[1]"
         commandline --cursor $cursor
     end
 end
 
-function _autopair_erase
+function _autopair_erase_key_bindings
     bind --user | while read --tokenize --list tokens
         argparse --stop-nonopt M= m= -- $tokens[2..] || continue
         string match --quiet -- '_autopair_*' $argv[2..] || continue
@@ -175,7 +172,7 @@ function _autopair_erase
     end
 end
 
-function _autopair_setup --on-variable fish_bind_mode
+function _autopair_key_bindings --on-variable fish_bind_mode
     set --local mode default
     if test -n "$(bind --preset --mode insert)"
         set mode insert
@@ -183,7 +180,7 @@ function _autopair_setup --on-variable fish_bind_mode
 
     bind --user --mode $mode | string match --quiet -- '*_autopair_*' && return
 
-    _autopair_erase
+    _autopair_erase_key_bindings
 
     for key in '(' '[' '{' '"' "'" ')' ']' '}'
         bind --user --mode $mode $key &>/dev/null && continue
@@ -214,10 +211,10 @@ function _autopair_setup --on-variable fish_bind_mode
     end
 end
 
-_autopair_setup
+_autopair_key_bindings
 
 function _autopair_uninstall --on-event autopair_uninstall
-    _autopair_erase
+    _autopair_erase_key_bindings
     functions --erase (functions --all | string match -- '_autopair_*')
     set --erase _autopair_grammar _autopair_model
 end
