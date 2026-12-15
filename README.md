@@ -6,7 +6,7 @@ Type `(` and autopair.fish inserts `)` after the cursor. It does the same for `[
 
 ## Installation
 
-autopair.fish needs Fish 4.0 or newer. Install it with [Fisher](https://github.com/jorgebucaran/fisher):
+autopair.fish needs Fish 4.1 or newer. Install it with [Fisher](https://github.com/jorgebucaran/fisher):
 
 ```console
 fisher install jorgebucaran/autopair.fish
