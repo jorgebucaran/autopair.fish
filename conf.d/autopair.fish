@@ -1,6 +1,6 @@
 status is-interactive || exit
 
-function _autopair_expected_closers --argument-names text
+function _autopair_missing_closers --description 'Print the closing characters missing from $text' --argument-names text
     set --local grammar '(?sx) (?(DEFINE)
         (?<code_text>    (?: (?&code) | [)}\]] )* )
         (?<code>         (?&escape)
@@ -40,7 +40,7 @@ function _autopair_expected_closers --argument-names text
         string replace '{' '}'
 end
 
-function _autopair_is_separator --argument-names character next
+function _autopair_is_separator --description 'Test if a character ends a word' --argument-names character next
     switch "$character"
         case '' ' ' \t \n ';' '|' '<' '>'
             true
@@ -51,15 +51,17 @@ function _autopair_is_separator --argument-names character next
     end
 end
 
-function _autopair_drop_right --argument-names text right
+function _autopair_drop_right --description 'Remove the length of $right from the end of $text' --argument-names text right
     string match --regex --groups-only -- \
         "(?s)^(.*).{$(string length -- "$right")}\z" "$text"
 end
 
-function _autopair_handle_insertion --argument-names left right old_line
+function _autopair_handle_insertion --description 'Close a pair, or move past a closing character' --argument-names left right old_line
     set --local line "$left$right"
-    set --local left_closers (_autopair_expected_closers "$left")
-    set --local old_left_closers (_autopair_expected_closers "$(_autopair_drop_right "$old_line" "$right")")
+    set --local left_closers (_autopair_missing_closers "$left")
+    set --local old_left_closers (
+        _autopair_missing_closers "$(_autopair_drop_right "$old_line" "$right")"
+    )
 
     set right (string split --no-empty '' -- "$right")
 
@@ -67,8 +69,8 @@ function _autopair_handle_insertion --argument-names left right old_line
         if _autopair_is_separator $right[1..2] ||
                 test "$right[1]" = "$old_left_closers[-1]"
             if ! contains -- $left_closers[-1] $right ||
-                    test (count (_autopair_expected_closers "$line")) -gt \
-                        (count (_autopair_expected_closers "$old_line"))
+                    test (count (_autopair_missing_closers "$line")) -gt \
+                        (count (_autopair_missing_closers "$old_line"))
                 set --prepend right $left_closers[-1]
             end
         end
@@ -81,10 +83,10 @@ function _autopair_handle_insertion --argument-names left right old_line
     printf %s "$left" $right
 end
 
-function _autopair_handle_deletion --argument-names left right old_line
-    set --local left_closers (_autopair_expected_closers "$left")
+function _autopair_handle_deletion --description 'Delete both characters of an empty pair' --argument-names left right old_line
+    set --local left_closers (_autopair_missing_closers "$left")
     set --local old_left_closers (
-        _autopair_expected_closers "$(_autopair_drop_right "$old_line" "$right")"
+        _autopair_missing_closers "$(_autopair_drop_right "$old_line" "$right")"
     )
 
     set right (string split --no-empty '' -- "$right")
@@ -98,11 +100,11 @@ function _autopair_handle_deletion --argument-names left right old_line
     printf %s "$left" $right
 end
 
-function _autopair_handle_complete --argument-names left right token
+function _autopair_handle_complete --description 'Take out the closing character before Tab completes' --argument-names left right token
     set --local closer
 
-    if test (count (_autopair_expected_closers "$left$right")) -lt \
-            (count (_autopair_expected_closers "$left"))
+    if test (count (_autopair_missing_closers "$left$right")) -lt \
+            (count (_autopair_missing_closers "$left"))
         switch "$right"
             case '"'
                 if set --local variable (string match --regex -- '\x5c*\$\w*\z' "$left")
@@ -111,7 +113,7 @@ function _autopair_handle_complete --argument-names left right token
                     end
                 end
             case '}'
-                if _autopair_expected_closers "$token" | string length --quiet
+                if _autopair_missing_closers "$token" | string length --quiet
                     set closer $right
                     set right
                 end
@@ -121,7 +123,7 @@ function _autopair_handle_complete --argument-names left right token
     string join0 -- "$left$right" $closer
 end
 
-function _autopair_handle_completion --argument-names left right old_line old_closer
+function _autopair_handle_completion --description 'Put back the closing character if Tab did nothing' --argument-names left right old_line old_closer
     if test "$left$right" = "$old_line"
         printf %s "$left" $old_closer "$right"
     else
@@ -129,11 +131,11 @@ function _autopair_handle_completion --argument-names left right old_line old_cl
     end
 end
 
-function _autopair_handle_set_line --argument-names left right
+function _autopair_handle_set_line --description 'Remember the line before a key changes it' --argument-names left right
     printf %s "$left" "$right"
 end
 
-function _autopair_dispatch --argument-names message
+function _autopair_dispatch --description "Run a message's handler on the command line" --argument-names message
     commandline --search-field >/dev/null && return
 
     set --local token
@@ -167,7 +169,7 @@ function _autopair_dispatch --argument-names message
     end
 end
 
-function _autopair_erase_key_bindings
+function _autopair_erase_key_bindings --description 'Erase the key bindings autopair added'
     bind --user | while read --tokenize --list tokens
         argparse --stop-nonopt M= m= -- $tokens[2..] || continue
         string match --quiet -- '_autopair_*' $argv[2..] || continue
@@ -175,7 +177,7 @@ function _autopair_erase_key_bindings
     end
 end
 
-function _autopair_key_bindings --on-variable fish_bind_mode
+function _autopair_key_bindings --description "Bind autopair's keys" --on-variable fish_bind_mode
     set --local mode default
     if test -n "$(bind --preset --mode insert)"
         set mode insert
