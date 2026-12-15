@@ -102,8 +102,14 @@ echo (│)"
     (press 'echo (' $left $delete) = 'echo │'
 @test "ctrl-w deletes nested empty pairs" \
     (press 'echo foo([' $ctrl_w) = 'echo │'
-@test "alt-backspace deletes nested empty pairs" \
-    (press 'echo foo([' $alt_backspace) = 'echo foo│'
+switch $version
+    case '4.0.*' '4.1.*' '4.2.*' '4.3.*' '4.4.*' '4.5.*' '4.6.*' '4.7.*' 4.8.0
+        @test "alt-backspace deletes the inner empty pair" \
+            (press 'echo foo([' $alt_backspace) = 'echo foo(│)'
+    case '*'
+        @test "alt-backspace deletes nested empty pairs" \
+            (press 'echo foo([' $alt_backspace) = 'echo foo│'
+end
 @test "ctrl-z restores an empty pair" \
     (press 'echo (' $backspace $ctrl_z) = 'echo (│)'
 @test "backspace keeps a quote that starts another string" \
