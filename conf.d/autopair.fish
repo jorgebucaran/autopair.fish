@@ -51,17 +51,15 @@ function _autopair_is_separator --description 'Test if a character ends a word' 
     end
 end
 
-function _autopair_drop_right --description 'Remove the length of $right from the end of $text' --argument-names text right
-    string match --regex --groups-only -- \
-        "(?s)^(.*).{$(string length -- "$right")}\z" "$text"
+function _autopair_drop_right --description 'Drop $count characters from the end of $text' --argument-names text count
+    string match --regex --groups-only -- "(?s)^(.*).{$count}\z" "$text" | string collect
 end
 
 function _autopair_handle_insertion --description 'Close a pair, or move past a closing character' --argument-names left right old_line
     set --local line "$left$right"
+    set --local old_left (_autopair_drop_right "$old_line" (string length -- "$right"))
     set --local left_closers (_autopair_missing_closers "$left")
-    set --local old_left_closers (
-        _autopair_missing_closers "$(_autopair_drop_right "$old_line" "$right")"
-    )
+    set --local old_left_closers (_autopair_missing_closers "$old_left")
 
     set right (string split --no-empty '' -- "$right")
 
@@ -84,10 +82,9 @@ function _autopair_handle_insertion --description 'Close a pair, or move past a 
 end
 
 function _autopair_handle_deletion --description 'Delete both characters of an empty pair' --argument-names left right old_line
+    set --local old_left (_autopair_drop_right "$old_line" (string length -- "$right"))
     set --local left_closers (_autopair_missing_closers "$left")
-    set --local old_left_closers (
-        _autopair_missing_closers "$(_autopair_drop_right "$old_line" "$right")"
-    )
+    set --local old_left_closers (_autopair_missing_closers "$old_left")
 
     set right (string split --no-empty '' -- "$right")
 
