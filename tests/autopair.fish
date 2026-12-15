@@ -138,13 +138,16 @@ end
 @test "vi normal mode keeps its keys" \
     (press fish_vi_key_bindings $enter $escape '(') = '│'
 @test "switching back from vi closes pairs" \
-    (press fish_vi_key_bindings $enter fish_default_key_bindings $enter 'echo (') \
-    = 'echo (│)'
+    (press fish_vi_key_bindings $enter \
+        fish_default_key_bindings $enter \
+        'echo (') = 'echo (│)'
 @test "keeps a key you bind yourself" \
-    (key=ctrl-w command=backward-kill-path-component press 'echo (' $ctrl_w) = 'echo │)'
+    (key=ctrl-w command=backward-kill-path-component press 'echo (' $ctrl_w) \
+    = 'echo │)'
 
 @test "uninstall gives the keys back" \
     (press 'emit autopair_uninstall' $enter 'echo (') = 'echo (│'
 @test "uninstall keeps the keys after switching key bindings" \
-    (press 'emit autopair_uninstall' $enter fish_vi_key_bindings $enter 'echo (') \
-    = 'echo (│'
+    (press 'emit autopair_uninstall' $enter \
+        fish_vi_key_bindings $enter \
+        'echo (') = 'echo (│'
