@@ -118,6 +118,8 @@ echo (│)"
     = 'echo "$project_dir/│'
 @test "tab completes a word inside braces" \
     (press 'echo {/usr/lo' $tab) = 'echo {/usr/local/│'
+@test "shift-tab completes a word inside braces" \
+    (press 'echo {/usr/lo' $shift_tab) = 'echo {/usr/local/│'
 @test "tab completes a word inside a block" \
     (press '{ cd /usr/lo' $tab) = '{ cd /usr/local/│}'
 @test "tab leaves the line as it is when nothing completes" \
