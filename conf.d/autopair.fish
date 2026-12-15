@@ -174,13 +174,18 @@ function _autopair_erase_key_bindings --description 'Erase the key bindings auto
     end
 end
 
-function _autopair_key_bindings --description "Bind autopair's keys" --on-variable fish_bind_mode
-    set --local mode default
-    if test -n "$(bind --preset --mode insert)"
-        set mode insert
+function _autopair_key_bindings --description "Bind autopair's keys" --on-event fish_prompt
+    set --local mode insert
+    set --local presets "$(bind --preset --mode insert)"
+
+    if test -z "$presets"
+        set mode default
+        set presets "$(bind --preset --mode default)"
     end
 
-    bind --user --mode $mode | string match --quiet -- '*_autopair_*' && return
+    test "$presets" = "$_autopair_presets" && return
+
+    set --global _autopair_presets $presets
 
     _autopair_erase_key_bindings
 
@@ -191,7 +196,7 @@ function _autopair_key_bindings --description "Bind autopair's keys" --on-variab
             '_autopair_dispatch insertion' end-undo-group
     end
 
-    bind --preset --mode $mode | while read --tokenize --list tokens
+    string split \n -- $presets | while read --tokenize --list tokens
         argparse --stop-nonopt preset M= -- $tokens[2..] || continue
 
         set --query argv[1] || continue
@@ -213,10 +218,8 @@ function _autopair_key_bindings --description "Bind autopair's keys" --on-variab
     end
 end
 
-_autopair_key_bindings
-
 function _autopair_uninstall --on-event autopair_uninstall
     _autopair_erase_key_bindings
     functions --erase (functions --all | string match -- '_autopair_*')
-    set --erase _autopair_model
+    set --erase _autopair_model _autopair_presets
 end
