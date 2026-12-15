@@ -13,3 +13,7 @@ end
 
 bind --mode default ctrl-x done
 bind --mode insert ctrl-x done
+
+if set --query key[1]
+    bind $key $command
+end

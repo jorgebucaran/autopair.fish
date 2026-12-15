@@ -45,7 +45,7 @@ Tab and Shift-Tab complete inside a pair. Tab in `echo "$HO│"` gives `echo "$H
 
 autopair.fish binds `(`, `)`, `[`, `]`, `{`, `}`, `"`, `'`, Tab, Shift-Tab and every key Fish uses to delete text. If you use Fish's Vi mode, autopair.fish works only in insert mode.
 
-autopair.fish never replaces a key you bind yourself. Say you want Ctrl-W in `echo foo({│})` to give `echo │})`, like Fish's own Ctrl-W. Find the function Fish binds to Ctrl-W:
+autopair.fish never replaces a key you bind yourself. Say you want Ctrl-W in `echo (│)` to give `echo │)`, like Fish's own Ctrl-W. Find the function Fish binds to Ctrl-W:
 
 ```console
 $ bind --preset ctrl-w

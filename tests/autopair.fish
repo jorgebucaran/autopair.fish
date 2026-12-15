@@ -141,9 +141,7 @@ end
     (press fish_vi_key_bindings $enter fish_default_key_bindings $enter 'echo (') \
     = 'echo (│)'
 @test "keeps a key you bind yourself" \
-    (press 'bind ctrl-w backward-kill-word' $enter fish_vi_key_bindings $enter \
-        fish_default_key_bindings $enter 'echo foo([' $ctrl_w) \
-    = 'echo foo│])'
+    (key=ctrl-w command=backward-kill-path-component press 'echo (' $ctrl_w) = 'echo │)'
 
 @test "uninstall gives the keys back" \
     (press 'emit autopair_uninstall' $enter 'echo (') = 'echo (│'
