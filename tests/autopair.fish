@@ -117,21 +117,25 @@ end
     = 'echo "abc│"def"'
 
 @test "tab completes a variable inside double quotes" \
-    (press 'set project_dir ~' $enter 'echo "$project_d' $tab) \
-    = 'echo "$project_dir/│'
+    (press 'echo "$TMPDI' $tab) = 'echo "$TMPDIR/│"'
 @test "shift-tab completes a variable inside double quotes" \
-    (press 'set project_dir ~' $enter 'echo "$project_d' $shift_tab) \
-    = 'echo "$project_dir/│'
+    (press 'echo "$TMPDI' $shift_tab) = 'echo "$TMPDIR/│"'
+@test "tab finishes a variable inside double quotes" \
+    (press 'echo "$versio' $tab) = 'echo "$version" │'
+@test "tab completes a variable inside nested pairs" \
+    (press 'echo (echo "$TMPDI' $tab) = 'echo (echo "$TMPDIR/│")'
 @test "tab completes a word inside braces" \
-    (press 'echo {/usr/lo' $tab) = 'echo {/usr/local/│'
+    (press 'echo {/usr/lo' $tab) = 'echo {/usr/local/│}'
 @test "shift-tab completes a word inside braces" \
-    (press 'echo {/usr/lo' $shift_tab) = 'echo {/usr/local/│'
+    (press 'echo {/usr/lo' $shift_tab) = 'echo {/usr/local/│}'
 @test "tab completes a word inside a block" \
     (press '{ cd /usr/lo' $tab) = '{ cd /usr/local/│}'
 @test "tab leaves the line as it is when nothing completes" \
     (press 'echo {/nonexistent' $tab) = 'echo {/nonexistent│}'
 @test "shift-tab leaves the line as it is when nothing completes" \
     (press 'echo {/nonexistent' $shift_tab) = 'echo {/nonexistent│}'
+@test "ctrl-z undoes a completion" \
+    (press 'echo "$TMPDI' $tab $ctrl_z) = 'echo "$TMPDI│"'
 
 @test "vi insert mode closes a pair" \
     (press fish_vi_key_bindings $enter 'echo (') = 'echo (│)'

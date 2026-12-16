@@ -97,35 +97,37 @@ function _autopair_handle_deletion --description 'Delete both characters of an e
     printf %s "$left" $right
 end
 
-function _autopair_handle_complete --description 'Take out the closing character before Tab completes' --argument-names left right token
-    set --local closer
+function _autopair_handle_complete --description 'Take out the closing characters before Tab completes' --argument-names left right token
+    set --local closers
 
-    if test (count (_autopair_missing_closers "$left$right")) -lt \
-            (count (_autopair_missing_closers "$left"))
+    if test (count (_autopair_missing_closers "$left$right")) -eq \
+            (math (count (_autopair_missing_closers "$left")) - (string length -- "$right"))
         switch "$right"
-            case '"'
+            case '"*'
                 if set --local variable (string match --regex -- '\x5c*\$\w*\z' "$left")
                     if complete --do-complete $variable | string length --quiet
+                        set closers $right
                         set right
                     end
                 end
-            case '}'
+            case '}*'
                 if _autopair_missing_closers "$token" | string length --quiet
-                    set closer $right
+                    set closers $right
                     set right
                 end
         end
     end
 
-    string join0 -- "$left$right" $closer
+    string join0 -- "$left$right" $closers
 end
 
-function _autopair_handle_completion --description 'Put back the closing character if Tab did nothing' --argument-names left right old_line old_closer
-    if test "$left$right" = "$old_line"
-        printf %s "$left" $old_closer "$right"
-    else
-        printf %s "$left" "$right"
+function _autopair_handle_completion --description 'Put back the closing characters Tab took out' --argument-names left right old_line closers
+    if test (count (_autopair_missing_closers "$left$right")) -lt \
+            (count (_autopair_missing_closers "$old_line"))
+        set closers (string sub --start 2 -- "$closers")
     end
+
+    printf %s "$left" $closers "$right"
 end
 
 function _autopair_handle_set_line --description 'Remember the line before a key changes it' --argument-names left right
@@ -207,9 +209,9 @@ function _autopair_key_bindings --description "Bind autopair's keys" --on-event 
 
         switch "$commands"
             case 'complete*'
-                bind --mode $mode $key \
+                bind --mode $mode $key begin-undo-group \
                     '_autopair_dispatch complete' $commands \
-                    '_autopair_dispatch completion'
+                    '_autopair_dispatch completion' end-undo-group
             case '*delete*' '*kill*'
                 bind --mode $mode $key begin-undo-group \
                     '_autopair_dispatch set_line' $commands \

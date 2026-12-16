@@ -39,7 +39,7 @@ If you delete the opening character of an empty pair, autopair.fish deletes the 
 
 ### Completing inside a pair
 
-Tab and Shift-Tab complete inside a pair. Tab in `echo "$HO│"` gives `echo "$HOME/│`, and Tab in `echo {/usr/lo│}` gives `echo {/usr/local/│`. If there is nothing to complete, the line stays as it is.
+Tab and Shift-Tab complete inside a pair. Tab in `echo "$HO│"` gives `echo "$HOME/│"`, and Tab in `echo {/usr/lo│}` gives `echo {/usr/local/│}`. If there is nothing to complete, the line stays as it is. Ctrl-Z undoes the completion in one step.
 
 ## Key bindings
 
