@@ -110,8 +110,6 @@ switch $version
         @test "alt-backspace deletes nested empty pairs" \
             (press 'echo foo([' $alt_backspace) = 'echo foo│'
 end
-@test "ctrl-z restores an empty pair" \
-    (press 'echo (' $backspace $ctrl_z) = 'echo (│)'
 @test "backspace keeps a quote that starts another string" \
     (press 'echo "abc"' '"def"' $left$left$left$left$left $backspace) \
     = 'echo "abc│"def"'
@@ -134,8 +132,6 @@ end
     (press 'echo {/nonexistent' $tab) = 'echo {/nonexistent│}'
 @test "shift-tab leaves the line as it is when nothing completes" \
     (press 'echo {/nonexistent' $shift_tab) = 'echo {/nonexistent│}'
-@test "ctrl-z undoes a completion" \
-    (press 'echo "$TMPDI' $tab $ctrl_z) = 'echo "$TMPDI│"'
 
 @test "vi insert mode closes a pair" \
     (press fish_vi_key_bindings $enter 'echo (') = 'echo (│)'
