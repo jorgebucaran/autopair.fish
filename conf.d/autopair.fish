@@ -1,6 +1,6 @@
 status is-interactive || exit
 
-function _autopair_missing_closers --description 'Print the closing characters missing from $text' --argument-names text
+function _autopair_missing_closers --description 'List the closing characters missing from $text' --argument-names text
     set --local grammar '(?sx) (?(DEFINE)
         (?<code_text>    (?: (?&code) | [)}\]] )* )
         (?<code>         (?&escape)
@@ -176,7 +176,7 @@ function _autopair_erase_key_bindings --description 'Erase the key bindings auto
     end
 end
 
-function _autopair_undo_group --description 'Print commands that run as one undo step'
+function _autopair_undo_group --description 'Group commands into one undo step'
     printf '%s\n' begin-undo-group $argv end-undo-group
 end
 
