@@ -176,6 +176,10 @@ function _autopair_erase_key_bindings --description 'Erase the key bindings auto
     end
 end
 
+function _autopair_undo_group --description 'Print commands that run as one undo step'
+    printf '%s\n' begin-undo-group $argv end-undo-group
+end
+
 function _autopair_key_bindings --description "Bind autopair's keys" --on-event fish_prompt
     set --local mode insert
     set --local presets "$(bind --preset --mode insert)"
@@ -193,9 +197,8 @@ function _autopair_key_bindings --description "Bind autopair's keys" --on-event 
 
     for key in '(' '[' '{' '"' "'" ')' ']' '}'
         bind --user --mode $mode $key &>/dev/null && continue
-        bind --mode $mode $key begin-undo-group \
-            '_autopair_dispatch set_line' self-insert \
-            '_autopair_dispatch insertion' end-undo-group
+        bind --mode $mode $key (_autopair_undo_group \
+            '_autopair_dispatch set_line' self-insert '_autopair_dispatch insertion')
     end
 
     string split \n -- $presets | while read --tokenize --list tokens
@@ -209,13 +212,11 @@ function _autopair_key_bindings --description "Bind autopair's keys" --on-event 
 
         switch "$commands"
             case 'complete*'
-                bind --mode $mode $key begin-undo-group \
-                    '_autopair_dispatch complete' $commands \
-                    '_autopair_dispatch completion' end-undo-group
+                bind --mode $mode $key (_autopair_undo_group \
+                    '_autopair_dispatch complete' $commands '_autopair_dispatch completion')
             case '*delete*' '*kill*'
-                bind --mode $mode $key begin-undo-group \
-                    '_autopair_dispatch set_line' $commands \
-                    '_autopair_dispatch deletion' end-undo-group
+                bind --mode $mode $key (_autopair_undo_group \
+                    '_autopair_dispatch set_line' $commands '_autopair_dispatch deletion')
         end
     end
 end
